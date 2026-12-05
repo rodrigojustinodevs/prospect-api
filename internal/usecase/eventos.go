@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -45,6 +46,8 @@ func (uc *Eventos) Processar(ctx context.Context, e Envelope) error {
 		handler = uc.optin
 	case "lead.convertido":
 		handler = uc.convertido
+	case "lead.contato_resultado":
+		handler = uc.contatoResultado
 	default:
 		return fmt.Errorf("%w: tipo %q", ErrEventoInvalido, e.Type)
 	}
@@ -140,7 +143,7 @@ func (uc *Eventos) qualificado(ctx context.Context, e Envelope) error {
 			l.CEP = cep
 		}
 	}
-	if l.Etapa == domain.EtapaNovo {
+	if l.Etapa == domain.EtapaNovo || l.Etapa == domain.EtapaContatado {
 		_ = l.MoverPara(domain.EtapaQualificado)
 	}
 	return uc.Leads.UpsertWaID(ctx, l)
@@ -183,4 +186,52 @@ func (uc *Eventos) convertido(ctx context.Context, e Envelope) error {
 	}
 	l.Converter()
 	return uc.Leads.UpsertWaID(ctx, l)
+}
+
+var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+// contatoResultado registra nas notas o resultado do 1º contato feito pela Charlote.
+// Se não foi enviado, o lead volta para "novo" para poder ser contatado de novo.
+func (uc *Eventos) contatoResultado(ctx context.Context, e Envelope) error {
+	d, err := decode[struct {
+		LeadID   string `json:"lead_id"`
+		Enviado  *bool  `json:"enviado"`
+		Template string `json:"template"`
+		Canal    string `json:"canal"`
+		Motivo   string `json:"motivo"`
+	}](e)
+	if err != nil {
+		return err
+	}
+	if !uuidRe.MatchString(d.LeadID) || d.Enviado == nil {
+		return fmt.Errorf("%w: lead_id e enviado obrigatórios", ErrEventoInvalido)
+	}
+	l, err := uc.Leads.Get(ctx, d.LeadID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return fmt.Errorf("%w: lead %s não existe", ErrEventoInvalido, d.LeadID)
+	}
+	if err != nil {
+		return err
+	}
+	data := dataNota(e.OccurredAt)
+	if *d.Enviado {
+		nota := data + ": Charlote enviou o 1º contato"
+		switch {
+		case d.Canal == "janela_24h":
+			nota += " (mensagem livre: o contato tinha escrito nas últimas 24h)"
+		case d.Template != "":
+			nota += " (template " + d.Template + ")"
+		}
+		l.AnotarNoTopo(nota)
+	} else {
+		motivo := strings.TrimSpace(d.Motivo)
+		if motivo == "" {
+			motivo = "motivo não informado"
+		}
+		l.AnotarNoTopo(data + ": Charlote NÃO conseguiu enviar o 1º contato: " + motivo)
+		if l.Etapa == domain.EtapaContatado {
+			_ = l.MoverPara(domain.EtapaNovo)
+		}
+	}
+	return uc.Leads.Update(ctx, l)
 }

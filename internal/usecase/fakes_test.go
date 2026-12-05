@@ -134,6 +134,29 @@ func (r *memLeads) UpsertWaID(_ context.Context, l *domain.Lead) error {
 	return nil
 }
 
+func (r *memLeads) FindByTelefone(_ context.Context, tel string) (*domain.Lead, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, l := range r.byID {
+		if l.Telefone == tel {
+			c := *l
+			return &c, nil
+		}
+	}
+	return nil, domain.ErrNotFound
+}
+func (r *memLeads) Create(_ context.Context, l *domain.Lead) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	l.ID = fmt.Sprintf("l%d", len(r.byID)+1)
+	c := *l
+	r.byID[l.ID] = &c
+	if l.WaID != "" {
+		r.byWa[l.WaID] = l.ID
+	}
+	return nil
+}
+
 type memQueue struct{ buscas, enriquecer []string }
 
 func (q *memQueue) EnqueueBusca(_ context.Context, id string) error {
@@ -191,4 +214,17 @@ func (p *memProcessed) MarkProcessed(_ context.Context, id, _ string) (bool, err
 	}
 	p.m[id] = true
 	return true, nil
+}
+
+type memAgent struct {
+	cmds []port.ContatoSolicitado
+	err  error
+}
+
+func (a *memAgent) SolicitarContato(_ context.Context, c port.ContatoSolicitado) error {
+	if a.err != nil {
+		return a.err
+	}
+	a.cmds = append(a.cmds, c)
+	return nil
 }

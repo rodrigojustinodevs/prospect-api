@@ -3,6 +3,7 @@ package domain
 import (
 	"errors"
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -85,10 +86,57 @@ func TestFunil(t *testing.T) {
 		t.Fatal("descartar é sempre permitido")
 	}
 	b2c := &Lead{Tipo: TipoB2C, Etapa: EtapaNovo}
+	for _, e := range []Etapa{EtapaContatado, EtapaQualificado} {
+		if err := b2c.MoverPara(e); err != nil {
+			t.Fatalf("b2c → %s: %v", e, err)
+		}
+	}
 	b2c.Converter()
 	b2c.Converter()
 	if b2c.Etapa != EtapaRecorrente {
 		t.Fatalf("2ª compra → recorrente, got %s", b2c.Etapa)
+	}
+}
+
+func TestSolicitarContatoAgente(t *testing.T) {
+	sim, nao := true, false
+	cases := []struct {
+		nome string
+		lead Lead
+		ok   bool
+	}{
+		{"b2b com telefone", Lead{Tipo: TipoB2B, Etapa: EtapaNovo, Telefone: "+558532241000"}, true},
+		{"b2b sem telefone", Lead{Tipo: TipoB2B, Etapa: EtapaNovo}, false},
+		{"b2b já contatado", Lead{Tipo: TipoB2B, Etapa: EtapaContatado, Telefone: "+558532241000"}, false},
+		{"b2c com opt-in", Lead{Tipo: TipoB2C, Etapa: EtapaNovo, WaID: "5585999990000", OptInMarketing: &sim}, true},
+		{"b2c opt-in recusado", Lead{Tipo: TipoB2C, Etapa: EtapaNovo, WaID: "5585999990000", OptInMarketing: &nao}, false},
+		{"b2c sem opt-in", Lead{Tipo: TipoB2C, Etapa: EtapaNovo, WaID: "5585999990000"}, false},
+	}
+	for _, c := range cases {
+		l := c.lead
+		err := l.SolicitarContatoAgente()
+		if c.ok && (err != nil || l.Etapa != EtapaContatado) {
+			t.Errorf("%s: esperava contatado, got etapa=%s err=%v", c.nome, l.Etapa, err)
+		}
+		if !c.ok && !errors.Is(err, ErrValidation) {
+			t.Errorf("%s: esperava erro de validação, got %v", c.nome, err)
+		}
+	}
+	if got := (&Lead{Telefone: "+558532241000"}).WaIDContato(); got != "558532241000" {
+		t.Errorf("WaIDContato = %q", got)
+	}
+}
+
+func TestAnotarNoTopo(t *testing.T) {
+	l := &Lead{Notas: "antiga"}
+	l.AnotarNoTopo("nova")
+	if l.Notas != "nova\nantiga" {
+		t.Fatalf("notas = %q", l.Notas)
+	}
+	l.Notas = strings.Repeat("x", 2000)
+	l.AnotarNoTopo("nova")
+	if n := len([]rune(l.Notas)); n != 2000 || !strings.HasPrefix(l.Notas, "nova\n") {
+		t.Fatalf("limite: len=%d", n)
 	}
 }
 
@@ -103,6 +151,71 @@ func TestNormalizarTelefoneBR(t *testing.T) {
 	for in, want := range cases {
 		if got := NormalizarTelefoneBR(in); got != want {
 			t.Errorf("%q → %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestNovoLeadManual(t *testing.T) {
+	l, err := NovoLeadManual(NovoLeadInput{Tipo: TipoB2B, Nome: "  Pet Feliz ", Telefone: "(85) 3224-1000", Categoria: CatPetShop})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Nome != "Pet Feliz" || l.Telefone != "+558532241000" || l.Origem != OrigemManual || l.Etapa != EtapaNovo || l.WaID != "" {
+		t.Fatalf("b2b: %+v", l)
+	}
+	c, err := NovoLeadManual(NovoLeadInput{Tipo: TipoB2C, Nome: "Ana", Telefone: "85 99999-0000"})
+	if err != nil || c.WaID != "5585999990000" || c.Telefone != "+5585999990000" {
+		t.Fatalf("b2c: %+v %v", c, err)
+	}
+	// Limite em caracteres, não bytes: 120 "ã" é válido.
+	if _, err := NovoLeadManual(NovoLeadInput{Tipo: TipoB2B, Nome: strings.Repeat("ã", 120), Telefone: "85999990000"}); err != nil {
+		t.Fatalf("nome acentuado: %v", err)
+	}
+	invalidos := map[string]NovoLeadInput{
+		"tipo":      {Tipo: "x", Nome: "Ana", Telefone: "85999990000"},
+		"nome":      {Tipo: TipoB2B, Nome: "A", Telefone: "85999990000"},
+		"telefone":  {Tipo: TipoB2B, Nome: "Ana", Telefone: "123"},
+		"categoria": {Tipo: TipoB2C, Nome: "Ana", Telefone: "85999990000", Categoria: CatPetShop},
+		"cat. desc": {Tipo: TipoB2B, Nome: "Ana", Telefone: "85999990000", Categoria: "padaria"},
+		"zona_id":   {Tipo: TipoB2B, Nome: "Ana", Telefone: "85999990000", ZonaID: "abc"},
+		"notas":     {Tipo: TipoB2B, Nome: "Ana", Telefone: "85999990000", Notas: strings.Repeat("a", 2001)},
+	}
+	for nome, in := range invalidos {
+		if _, err := NovoLeadManual(in); !errors.Is(err, ErrValidation) {
+			t.Errorf("%s: esperava ErrValidation, got %v", nome, err)
+		}
+	}
+}
+
+func TestEditarLead(t *testing.T) {
+	s := func(v string) *string { return &v }
+	b2b := &Lead{Tipo: TipoB2B, Nome: "Antigo", Telefone: "+558532241000", Categoria: CatPetShop}
+	err := b2b.Editar(EdicaoLead{Nome: s("  Pet Feliz  "), Telefone: s("(85) 99999-0000"), Categoria: s("veterinario"),
+		Site: s("petfeliz.com.br"), Endereco: s("Rua A, 1")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b2b.Nome != "Pet Feliz" || b2b.Telefone != "+5585999990000" || b2b.WaID != "" || b2b.Categoria != CatVeterinario ||
+		b2b.Site != "https://petfeliz.com.br" || b2b.Endereco != "Rua A, 1" {
+		t.Fatalf("b2b: %+v", b2b)
+	}
+	if err := b2b.Editar(EdicaoLead{Telefone: s(""), Categoria: s("")}); err != nil || b2b.Telefone != "" || b2b.Categoria != "" {
+		t.Fatalf("b2b limpar: %v %+v", err, b2b)
+	}
+	b2c := &Lead{Tipo: TipoB2C, Nome: "Ana", Telefone: "+5585999990000", WaID: "5585999990000"}
+	if err := b2c.Editar(EdicaoLead{Telefone: s("85 98888-7777")}); err != nil || b2c.WaID != "5585988887777" {
+		t.Fatalf("b2c wa_id: %v %+v", err, b2c)
+	}
+	for nome, e := range map[string]EdicaoLead{
+		"nome curto":     {Nome: s("A")},
+		"telefone ruim":  {Telefone: s("123")},
+		"b2c sem tel":    {Telefone: s("")},
+		"categoria b2c":  {Categoria: s("pet_shop")},
+		"zona inválida":  {ZonaID: s("x")},
+		"site sem ponto": {Site: s("abc")},
+	} {
+		if err := b2c.Editar(e); !errors.Is(err, ErrValidation) {
+			t.Errorf("%s: esperava validação, got %v", nome, err)
 		}
 	}
 }

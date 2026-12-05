@@ -86,6 +86,21 @@ func (r *LeadRepo) GetByWaID(ctx context.Context, waID string) (*domain.Lead, er
 	return scanLead(r.DB.q(ctx).QueryRow(ctx, `SELECT `+leadCols+` FROM leads WHERE wa_id = $1`, waID))
 }
 
+func (r *LeadRepo) FindByTelefone(ctx context.Context, tel string) (*domain.Lead, error) {
+	return scanLead(r.DB.q(ctx).QueryRow(ctx, `SELECT `+leadCols+` FROM leads WHERE telefone = $1 ORDER BY criado_em LIMIT 1`, tel))
+}
+
+func (r *LeadRepo) Create(ctx context.Context, l *domain.Lead) error {
+	err := r.DB.q(ctx).QueryRow(ctx, `
+		INSERT INTO leads (tipo, origem, etapa, nome, categoria, telefone, wa_id, endereco, zona_id, notas)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		RETURNING id, criado_em, atualizado_em`,
+		l.Tipo, l.Origem, l.Etapa, l.Nome, nz(string(l.Categoria)), nz(l.Telefone), nz(l.WaID),
+		nz(l.Endereco), nz(l.ZonaID), l.Notas,
+	).Scan(&l.ID, &l.CriadoEm, &l.AtualizadoEm)
+	return mapErr(err)
+}
+
 func (r *LeadRepo) List(ctx context.Context, f port.LeadFilter) ([]domain.Lead, error) {
 	var (
 		where []string
@@ -139,11 +154,13 @@ func (r *LeadRepo) Update(ctx context.Context, l *domain.Lead) error {
 	err = r.DB.q(ctx).QueryRow(ctx, `
 		UPDATE leads SET etapa = $2, nome = $3, telefone = $4, site = $5, avaliacao = $6,
 		       total_avaliacoes = $7, notas = $8, cep = $9, perfil_pet = $10, atribuicao = $11,
-		       optin_marketing = $12, optin_em = $13, enriquecido_em = $14, atualizado_em = now()
+		       optin_marketing = $12, optin_em = $13, enriquecido_em = $14,
+		       categoria = $15, wa_id = $16, endereco = $17, zona_id = $18::uuid, atualizado_em = now()
 		WHERE id = $1
 		RETURNING atualizado_em`,
 		l.ID, l.Etapa, l.Nome, nz(l.Telefone), nz(l.Site), l.Avaliacao, l.TotalAvaliacoes, l.Notas,
 		nz(l.CEP), perfil, atrib, l.OptInMarketing, l.OptInEm, l.EnriquecidoEm,
+		nz(string(l.Categoria)), nz(l.WaID), nz(l.Endereco), nz(l.ZonaID),
 	).Scan(&l.AtualizadoEm)
 	return mapErr(err)
 }

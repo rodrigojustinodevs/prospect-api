@@ -64,6 +64,8 @@ type leadDTO struct {
 	TotalAvaliacoes *int           `json:"total_avaliacoes,omitempty"`
 	Notas           string         `json:"notas,omitempty"`
 	EnriquecidoEm   *time.Time     `json:"enriquecido_em,omitempty"`
+	OptInMarketing  *bool          `json:"opt_in_marketing,omitempty"`
+	OptInEm         *time.Time     `json:"opt_in_em,omitempty"`
 	CriadoEm        time.Time      `json:"criado_em"`
 	AtualizadoEm    time.Time      `json:"atualizado_em"`
 }
@@ -74,6 +76,7 @@ func toLeadDTO(l domain.Lead) leadDTO {
 		Categoria: string(l.Categoria), Telefone: l.Telefone, WaID: l.WaID, Site: l.Site, Endereco: l.Endereco,
 		PlaceID: l.PlaceID, ZonaID: l.ZonaID, Avaliacao: l.Avaliacao, TotalAvaliacoes: l.TotalAvaliacoes,
 		Notas: l.Notas, EnriquecidoEm: l.EnriquecidoEm, CriadoEm: l.CriadoEm, AtualizadoEm: l.AtualizadoEm,
+		OptInMarketing: l.OptInMarketing, OptInEm: l.OptInEm,
 	}
 	if l.Local != nil {
 		p := geojson.FromPoint(*l.Local)
@@ -82,7 +85,24 @@ func toLeadDTO(l domain.Lead) leadDTO {
 	return d
 }
 
+type leadInput struct {
+	Tipo      string `json:"tipo"`
+	Nome      string `json:"nome"`
+	Telefone  string `json:"telefone"`
+	Categoria string `json:"categoria"`
+	Endereco  string `json:"endereco"`
+	ZonaID    string `json:"zona_id"`
+	Notas     string `json:"notas"`
+}
+
 type leadPatch struct {
-	Etapa *domain.Etapa `json:"etapa"`
-	Notas *string       `json:"notas"`
+	Etapa          *domain.Etapa `json:"etapa"`
+	Notas          *string       `json:"notas"`
+	OptInMarketing *bool         `json:"opt_in_marketing"`
+	Nome           *string       `json:"nome"`
+	Telefone       *string       `json:"telefone"`
+	Categoria      *string       `json:"categoria"`
+	Endereco       *string       `json:"endereco"`
+	Site           *string       `json:"site"`
+	ZonaID         *string       `json:"zona_id"`
 }

@@ -86,6 +86,8 @@ func mapErr(err error) error {
 		switch pgErr.Code {
 		case "23505":
 			return fmt.Errorf("%w: %s", domain.ErrConflict, pgErr.ConstraintName)
+		case "23503": // FK: hoje só leads.zona_id / buscas.zona_id
+			return &domain.ValidationError{Field: "zona_id", Reason: "zona não existe"}
 		case "23514", "22023", "XX000": // check, invalid param, erro de geometria do PostGIS
 			return &domain.ValidationError{Field: "poligono", Reason: pgErr.Message}
 		case "22P02": // uuid inválido

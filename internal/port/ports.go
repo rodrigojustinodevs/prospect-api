@@ -37,6 +37,10 @@ type LeadRepository interface {
 	// UpsertPlace insere por place_id; não sobrescreve etapa/notas existentes. created=true se novo.
 	UpsertPlace(ctx context.Context, l *domain.Lead) (created bool, err error)
 	GetByWaID(ctx context.Context, waID string) (*domain.Lead, error)
+	// FindByTelefone devolve o primeiro lead com esse telefone (E.164) ou ErrNotFound.
+	FindByTelefone(ctx context.Context, telefone string) (*domain.Lead, error)
+	// Create insere um lead novo (cadastro manual); preenche ID, CriadoEm e AtualizadoEm.
+	Create(ctx context.Context, l *domain.Lead) error
 	// UpsertWaID insere ou atualiza o lead B2C pelo wa_id.
 	UpsertWaID(ctx context.Context, l *domain.Lead) error
 }
@@ -81,6 +85,21 @@ type FonteProspeccao interface {
 type JobQueue interface {
 	EnqueueBusca(ctx context.Context, buscaID string) error
 	EnqueueEnriquecer(ctx context.Context, leadID string) error
+}
+
+// ---------- Agent (Charlote, bot do WhatsApp) ----------
+
+// ContatoSolicitado é o comando lead.contato_solicitado (stream chowpet.agent).
+type ContatoSolicitado struct {
+	LeadID    string
+	Tipo      domain.TipoLead
+	WaID      string // E.164 sem o +
+	Nome      string
+	Categoria domain.Categoria
+}
+
+type AgentCommands interface {
+	SolicitarContato(ctx context.Context, c ContatoSolicitado) error
 }
 
 type Clock interface{ Now() time.Time }

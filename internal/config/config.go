@@ -23,6 +23,7 @@ type Config struct {
 	Concurrency       int
 	WorkerConcurrency int
 	EventsStream      string
+	AgentStream       string
 	EventsGroup       string
 	EventsMaxDeliver  int64
 	EventsClaimIdle   time.Duration
@@ -44,6 +45,7 @@ func Load() (Config, error) {
 		Concurrency:       envInt("BUSCA_CONCURRENCY", 4),
 		WorkerConcurrency: envInt("WORKER_CONCURRENCY", 4),
 		EventsStream:      env("EVENTS_STREAM", "chowpet.events"),
+		AgentStream:       env("AGENT_STREAM", "chowpet.agent"),
 		EventsGroup:       env("EVENTS_GROUP", "prospect-api"),
 		EventsMaxDeliver:  int64(envInt("EVENTS_MAX_DELIVER", 5)),
 		EventsClaimIdle:   envDur("EVENTS_CLAIM_IDLE", 60*time.Second),

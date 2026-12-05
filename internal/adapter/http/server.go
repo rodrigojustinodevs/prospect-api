@@ -53,8 +53,10 @@ func (s *Server) Router() http.Handler {
 		r.Post("/zonas/{zonaId}/buscas", s.startBusca)
 		r.Get("/buscas/{buscaId}", s.getBusca)
 		r.Get("/leads", s.listLeads)
+		r.Post("/leads", s.createLead)
 		r.Patch("/leads/{leadId}", s.updateLead)
 		r.Post("/leads/{leadId}/enriquecer", s.enrichLead)
+		r.Post("/leads/{leadId}/contato-agente", s.contatoAgente)
 	})
 	return r
 }
@@ -133,12 +135,34 @@ func (s *Server) listLeads(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+func (s *Server) createLead(w http.ResponseWriter, r *http.Request) {
+	var in leadInput
+	if !decode(w, r, &in) {
+		return
+	}
+	l, err := s.Leads.Criar(r.Context(), domain.NovoLeadInput{
+		Tipo: domain.TipoLead(in.Tipo), Nome: in.Nome, Telefone: in.Telefone, Categoria: domain.Categoria(in.Categoria),
+		Endereco: in.Endereco, ZonaID: in.ZonaID, Notas: in.Notas,
+	})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, toLeadDTO(*l))
+}
+
 func (s *Server) updateLead(w http.ResponseWriter, r *http.Request) {
 	var in leadPatch
 	if !decode(w, r, &in) {
 		return
 	}
-	l, err := s.Leads.Atualizar(r.Context(), chi.URLParam(r, "leadId"), usecase.AtualizarLeadInput{Etapa: in.Etapa, Notas: in.Notas})
+	l, err := s.Leads.Atualizar(r.Context(), chi.URLParam(r, "leadId"), usecase.AtualizarLeadInput{
+		Etapa: in.Etapa, Notas: in.Notas, OptInMarketing: in.OptInMarketing,
+		Edicao: domain.EdicaoLead{
+			Nome: in.Nome, Telefone: in.Telefone, Categoria: in.Categoria,
+			Endereco: in.Endereco, Site: in.Site, ZonaID: in.ZonaID,
+		},
+	})
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -152,6 +176,15 @@ func (s *Server) enrichLead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
+}
+
+func (s *Server) contatoAgente(w http.ResponseWriter, r *http.Request) {
+	l, err := s.Leads.SolicitarContatoAgente(r.Context(), chi.URLParam(r, "leadId"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, toLeadDTO(*l))
 }
 
 // ---------- infra ----------

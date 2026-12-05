@@ -10,6 +10,7 @@ import (
 	"github.com/hibiken/asynq"
 	"github.com/redis/go-redis/v9"
 
+	"github.com/chowpet/prospect-api/internal/adapter/events"
 	"github.com/chowpet/prospect-api/internal/adapter/places"
 	"github.com/chowpet/prospect-api/internal/adapter/postgres"
 	"github.com/chowpet/prospect-api/internal/adapter/queue"
@@ -82,7 +83,10 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 			Zonas: zonaRepo, Buscas: buscaRepo, Leads: leadRepo, Fonte: fonte, Queue: q, Clock: clock, Log: log,
 			Cfg: usecase.BuscaConfig{CellSizeM: cfg.CellSizeM, MaxDepth: cfg.MaxDepth, Concurrency: cfg.Concurrency},
 		},
-		Leads:   &usecase.Leads{Repo: leadRepo, Fonte: fonte, Queue: q, Clock: clock},
+		Leads: &usecase.Leads{
+			Repo: leadRepo, Fonte: fonte, Queue: q, Clock: clock,
+			Agent: &events.Publisher{Redis: rdb, Stream: cfg.AgentStream},
+		},
 		Eventos: &usecase.Eventos{UoW: db, Processed: &postgres.ProcessedRepo{DB: db}, Leads: leadRepo},
 	}, nil
 }

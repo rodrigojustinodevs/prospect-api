@@ -64,6 +64,11 @@ O worker consome o stream `chowpet.events` (grupo `prospect-api`):
 - **Evento inválido** (schema, versão, tipo) ou **N entregas falhadas** → `chowpet.events.dlq` + ACK.
 - **Atribuição first-touch:** `origem` e `ctwa_clid` só são definidos na primeira vez.
 - **Opt-in:** eventos fora de ordem são resolvidos por `occurred_at`.
+- **`lead.contato_resultado`:** registra nas notas se a Charlote conseguiu mandar o 1º contato. Se falhou, o lead volta para `novo`.
+
+## Comandos para o agent (Charlote)
+
+`POST /v1/leads/{id}/contato-agente` valida o lead (precisa estar em `novo` e ter telefone; B2C também precisa de opt-in), move para `contatado`, anota e publica `lead.contato_solicitado` no stream `AGENT_STREAM` (`chowpet.agent`). O `XADD` acontece depois de gravar o lead (o agent responde rápido e o worker precisa ver a etapa já salva). Se o Redis falhar, a mudança é desfeita e a API responde 500. O `PATCH` de etapa continua sem efeito colateral (é o que o painel usa no contato manual via wa.me).
 
 ## Endpoints
 
@@ -77,6 +82,7 @@ Todos sob `Authorization: Bearer $API_TOKEN`, exceto `/healthz` e `/readyz`.
 | GET | `/v1/leads?zona_id&etapa&tipo&limit` |
 | PATCH | `/v1/leads/{id}` (`etapa`, `notas`; o funil valida a transição) |
 | POST | `/v1/leads/{id}/enriquecer` |
+| POST | `/v1/leads/{id}/contato-agente` (Charlote manda o 1º contato; 202) |
 
 ## Fora do escopo (de propósito)
 
